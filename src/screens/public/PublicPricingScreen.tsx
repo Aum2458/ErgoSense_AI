@@ -81,7 +81,7 @@ export const PublicPricingScreen: React.FC<PublicPricingScreenProps> = ({ onNavi
       period: '/ student / term',
       description: 'Campus-wide student posture wellness, engineering thesis validation suite, and research volunteer recording tools.',
       features: [
-        'B.Tech / Academic Volunteer Benchmark Suite',
+        'Academic Volunteer Validation Benchmark Suite',
         'Library desk focus & study ergonomics mode',
         'Anonymous student posture risk aggregated reporting',
         'CSV/JSON research dataset export',
@@ -146,7 +146,7 @@ export const PublicPricingScreen: React.FC<PublicPricingScreenProps> = ({ onNavi
         'Personal Movement Baseline calibration (OSHA non-rigid)',
         '30-second temporal hysteresis state machine',
         'Desk hip-occlusion fallback geometry',
-        '25-volunteer B.Tech thesis benchmark recorder',
+        '25-volunteer empirical validation benchmark recorder',
       ],
     },
     {

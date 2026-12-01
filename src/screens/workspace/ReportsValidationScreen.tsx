@@ -23,7 +23,7 @@ export const ReportsValidationScreen: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'personal_org' | 'volunteer_benchmarks'>('volunteer_benchmarks');
   const [orgView, setOrgView] = useState<'personal' | 'cohort'>('personal');
 
-  // B.Tech Thesis Volunteer trials state
+  // Validation Volunteer trials state
   const [trials, setTrials] = useState<VolunteerTrial[]>(LocalStorageManager.getVolunteerTrials());
   const [benchmarkMetrics, setBenchmarkMetrics] = useState<BenchmarkMetrics>(
     LocalStorageManager.calculateBenchmarkMetrics(trials)
@@ -136,7 +136,7 @@ export const ReportsValidationScreen: React.FC = () => {
             Empirical Validation & Telemetry Reports
           </span>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight mt-1">
-            Reports & B.Tech Validation Suite
+            Reports & Validation Suite
           </h1>
           <p className="text-xs text-slate-400">
             Export academic research data, confusion matrices, and privacy-preserving cohort ergonomics.
@@ -149,7 +149,7 @@ export const ReportsValidationScreen: React.FC = () => {
             onClick={() => setActiveTab('volunteer_benchmarks')}
             className={`px-3 py-1.5 rounded-lg ${activeTab === 'volunteer_benchmarks' ? 'bg-[#0D9488] text-white font-bold' : 'text-slate-400 hover:text-white'}`}
           >
-            B.Tech Volunteer Benchmark (25+ Trials)
+            Validation Volunteer Benchmark (25+ Trials)
           </button>
           <button
             onClick={() => setActiveTab('personal_org')}
@@ -160,7 +160,7 @@ export const ReportsValidationScreen: React.FC = () => {
         </div>
       </div>
 
-      {/* TAB 1: B.TECH THESIS BENCHMARK & GROUND-TRUTH SUITE */}
+      {/* TAB 1: VALIDATION BENCHMARK & GROUND-TRUTH SUITE */}
       {activeTab === 'volunteer_benchmarks' && (
         <div className="space-y-8">
           {/* Automated Confusion Matrix & 8-Benchmark Scorecard */}

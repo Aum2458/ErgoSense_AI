@@ -1,195 +1,235 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { X, Activity } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { RotateCcw, X } from 'lucide-react';
 import { AppRoutePath, DashboardShell } from './components/DashboardShell.tsx';
+import { PopScreenHud } from './components/PopScreenHud.tsx';
+import { OfflineIndicator } from './components/PWAInstallButton.tsx';
 import { HomeDashboard } from './screens/dashboard/HomeDashboard.tsx';
 import { LiveMonitorPage } from './screens/dashboard/LiveMonitorPage.tsx';
+import { PostureReportsPage } from './screens/dashboard/PostureReportsPage.tsx';
+import { VideoAuditPage } from './screens/dashboard/VideoAuditPage.tsx';
 import { FitnessRecoveryPage } from './screens/dashboard/FitnessRecoveryPage.tsx';
 import { AnalyticsPage } from './screens/dashboard/AnalyticsPage.tsx';
 import { DevicesProfilePage } from './screens/dashboard/DevicesProfilePage.tsx';
-import {
-  DEFAULT_TELEMETRY,
-  LiveTelemetry,
-  UserPreferences,
-  loadUserPreferences,
-  postTelemetryUpdate,
-  saveUserPreferences,
-  subscribeToErgoSenseChannel,
-} from './services/telemetryClient.ts';
+import { AdminPanelPage } from './screens/dashboard/AdminPanelPage.tsx';
+import { ErgoMonitorProvider, useErgoMonitor } from './context/ErgoMonitorContext.tsx';
+import { resolveAuthorizedRoute } from './lib/role-access.ts';
+import { useLanguage } from './i18n/LanguageContext.tsx';
 
 function resolveRoutePath(pathname: string): AppRoutePath {
   const normalized = pathname.replace(/\/+$/, '') || '/';
   if (normalized === '/monitor') return '/monitor';
+  if (normalized === '/reports') return '/reports';
+  if (normalized === '/video-audit') return '/video-audit';
   if (normalized === '/fitness-recovery') return '/fitness-recovery';
   if (normalized === '/analytics') return '/analytics';
   if (normalized === '/devices') return '/devices';
+  if (normalized === '/admin') return '/admin';
   return '/';
 }
 
-const TEST_PACKETS: Partial<LiveTelemetry>[] = [
-  {
-    neckFlexion: 11.8,
-    shoulderTilt: 0.9,
-    torsoLean: 3.1,
-    proximity: 58,
-    ambientLight: 72,
-    deviceTilt: { pitch: 12, roll: 1 },
-    blinkRate: 19,
-    fatigueIndex: 16,
-    alertMessage: '',
-  },
-  {
-    neckFlexion: 22.4,
-    shoulderTilt: 1.8,
-    torsoLean: 7.4,
-    proximity: 45,
-    ambientLight: 61,
-    deviceTilt: { pitch: 18, roll: 2 },
-    blinkRate: 14,
-    fatigueIndex: 31,
-    alertMessage: 'Forward head tilt detected. Tuck your chin slightly and align ears over shoulders.',
-  },
-  {
-    neckFlexion: 17.6,
-    shoulderTilt: 4.8,
-    torsoLean: 5.2,
-    proximity: 53,
-    ambientLight: 66,
-    deviceTilt: { pitch: 15, roll: 5 },
-    blinkRate: 17,
-    fatigueIndex: 25,
-    alertMessage: 'Uneven shoulders detected. Drop your high shoulder and balance your weight.',
-  },
-];
+const ROUTE_ACTIVITY_LABELS: Record<AppRoutePath, string> = {
+  '/': 'Overview',
+  '/monitor': 'Live AI Studio',
+  '/reports': 'Posture Reports',
+  '/video-audit': 'Video Audit',
+  '/fitness-recovery': 'Fitness',
+  '/analytics': 'Analytics',
+  '/devices': 'Devices & Users',
+  '/admin': 'Admin Panel',
+};
 
-export default function App() {
+const GlobalTwoMinResetModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const { t } = useLanguage();
+  const [secondsLeft, setSecondsLeft] = useState(120);
+  const cues = [t('home.resetCue1Desc'), t('home.resetCue2Desc'), t('home.resetCue3Desc')];
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setSecondsLeft((s) => (s > 0 ? s - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  const formattedClock = `${Math.floor(secondsLeft / 60)
+    .toString()
+    .padStart(2, '0')}:${(secondsLeft % 60).toString().padStart(2, '0')}`;
+
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 print:hidden"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        onClick={(e) => e.stopPropagation()}
+        className="bg-[#0F172A] border border-[#334155] rounded-2xl max-w-md w-full p-6 space-y-5 shadow-2xl"
+      >
+        <div className="flex items-center justify-between border-b border-[#334155]/70 pb-3">
+          <h3 className="text-base font-bold text-white">{t('home.resetTitleModal')}</h3>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t('common.close')}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#1E293B]"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="text-center py-4 bg-[#0B1120] rounded-xl border border-[#334155]/70">
+          <div className="text-5xl font-extrabold font-mono tabular-nums text-[#00C49A]">
+            {formattedClock}
+          </div>
+          <div className="text-xs text-slate-400 mt-1">{t('home.quickResetSub')}</div>
+        </div>
+
+        <ul className="space-y-2.5 text-xs text-slate-200">
+          {cues.map((cue, idx) => (
+            <li
+              key={idx}
+              className="flex items-start gap-2.5 p-2.5 rounded-xl bg-[#1E293B]/60 border border-[#334155]/60"
+            >
+              <span className="font-mono font-bold text-[#00C49A]">{idx + 1}.</span>
+              <span className="leading-relaxed">{cue}</span>
+            </li>
+          ))}
+        </ul>
+
+        <div className="flex gap-2.5">
+          <button
+            type="button"
+            onClick={() => setSecondsLeft(120)}
+            className="px-4 py-2.5 rounded-xl bg-[#1E293B] text-slate-200 text-xs font-semibold flex items-center gap-1.5"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>{t('fitness.restart')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex-1 py-2.5 px-4 rounded-xl bg-[#00C49A] hover:bg-[#00b08a] text-[#0B1120] text-xs font-bold"
+          >
+            {t('home.finishRoutine')}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const AppShell: React.FC = () => {
+  const { lang } = useLanguage();
   const [currentPath, setCurrentPath] = useState<AppRoutePath>(() =>
     typeof window !== 'undefined' ? resolveRoutePath(window.location.pathname) : '/'
   );
-  const [telemetry, setTelemetry] = useState<LiveTelemetry>(DEFAULT_TELEMETRY);
-  const [connectionStatus, setConnectionStatus] = useState<'connected' | 'connecting' | 'disconnected'>('connecting');
-  const [prefs, setPrefs] = useState<UserPreferences>(() => loadUserPreferences());
-  const [inAppPiPOpen, setInAppPiPOpen] = useState(false);
 
-  const packetIdxRef = useRef(0);
-  const pipWindowRef = useRef<Window | null>(null);
+  const {
+    profiles,
+    activeUserId,
+    activeRole,
+    isAdmin,
+    adminSessionToken,
+    prefs,
+    resolvedMode,
+    deviceOrientation,
+    telemetry,
+    connectionStatus,
+    workDistribution,
+    workTrackingStatus,
+    userScreenshots,
+    biometricLogs,
+    activityLogs,
+    violationClips,
+    fleetStations,
+    setFleetStations,
+    cameraActive,
+    wakeLockActive,
+    needsCameraResumePrompt,
+    dismissCameraResumePrompt,
+    inAppPiPOpen,
+    setInAppPiPOpen,
+    openPopScreen,
+    globalResetModalOpen,
+    startGlobalTwoMinReset,
+    closeGlobalResetModal,
+    globalNotice,
+    clearGlobalNotice,
+    startCamera,
+    toggleCamera,
+    applyDynamicTelemetry,
+    switchUser,
+    createUser,
+    updatePrefs,
+    toggleGuardian,
+    toggleBiometricLog,
+    clearBiometricLogs,
+    toggleVoiceAlerts,
+    changeLanguage,
+    requestMotionPermission,
+    updateBaseline,
+    calibrateNeutralNow,
+    updateFaceSignature,
+    captureScreenshot,
+    deleteScreenshot,
+    addViolationClip,
+    sendTestPayload,
+    unlockAdminMode,
+    lockAdminMode,
+    logUserActivity,
+    clearUserActivities,
+  } = useErgoMonitor();
+
+  // Silent route guard: immediately redirect /admin -> / when active role is not admin
+  useEffect(() => {
+    const authorized = resolveAuthorizedRoute(currentPath, isAdmin) as AppRoutePath;
+    if (authorized !== currentPath) {
+      setCurrentPath(authorized);
+      if (typeof window !== 'undefined' && window.location.pathname !== authorized) {
+        window.history.replaceState({}, '', authorized);
+      }
+    }
+  }, [currentPath, isAdmin]);
 
   useEffect(() => {
     const onPopState = () => {
-      setCurrentPath(resolveRoutePath(window.location.pathname));
+      const requested = resolveRoutePath(window.location.pathname);
+      const authorized = resolveAuthorizedRoute(requested, isAdmin) as AppRoutePath;
+      setCurrentPath(authorized);
+      if (authorized !== requested && typeof window !== 'undefined') {
+        window.history.replaceState({}, '', authorized);
+      }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, []);
-
-  useEffect(() => {
-    const unsubscribe = subscribeToErgoSenseChannel(
-      (incoming) => {
-        setTelemetry(incoming);
-      },
-      (status) => {
-        setConnectionStatus(status);
-      }
-    );
-    return () => unsubscribe();
-  }, []);
-
-  // Keep external Document Picture-in-Picture window synced with live telemetry
-  useEffect(() => {
-    const pipWin = pipWindowRef.current;
-    if (!pipWin || pipWin.closed) return;
-
-    const scoreEl = pipWin.document.getElementById('pip-ergoscore');
-    const neckEl = pipWin.document.getElementById('pip-neck');
-    const shEl = pipWin.document.getElementById('pip-shoulder');
-    const proxEl = pipWin.document.getElementById('pip-proximity');
-
-    if (scoreEl) scoreEl.textContent = String(telemetry.ergoScore);
-    if (neckEl) neckEl.textContent = `${telemetry.neckFlexion.toFixed(1)}°`;
-    if (shEl) shEl.textContent = `${Math.abs(telemetry.shoulderTilt).toFixed(1)}°`;
-    if (proxEl) proxEl.textContent = `${telemetry.proximity.toFixed(0)} cm`;
-  }, [telemetry]);
+  }, [isAdmin]);
 
   const handleNavigate = (path: AppRoutePath) => {
-    setCurrentPath(path);
-    if (typeof window !== 'undefined' && window.location.pathname !== path) {
-      window.history.pushState({}, '', path);
+    const authorized = resolveAuthorizedRoute(path, isAdmin) as AppRoutePath;
+    // Never stop or wipe live 24/7 camera tracking on section switches!
+    if (authorized !== currentPath) {
+      logUserActivity(
+        'navigation',
+        `Opened ${ROUTE_ACTIVITY_LABELS[authorized]}`,
+        `Route ${authorized}`,
+        activeUserId
+      );
+    }
+    setCurrentPath(authorized);
+    if (typeof window !== 'undefined' && window.location.pathname !== authorized) {
+      window.history.pushState({}, '', authorized);
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const handleUpdatePrefs = (next: UserPreferences) => {
-    setPrefs(next);
-    saveUserPreferences(next);
-  };
-
-  const handleToggleGuardian = (next: boolean) => {
-    handleUpdatePrefs({ ...prefs, backgroundGuardian: next });
-  };
-
-  const handleCalibrateBaseline = (baseline: {
-    neckFlexion: number;
-    shoulderTilt: number;
-    torsoLean: number;
-  }) => {
-    handleUpdatePrefs({
-      ...prefs,
-      baseline: {
-        ...baseline,
-        calibratedAt: new Date().toISOString(),
-      },
-    });
-  };
-
-  const handleSendTestPayload = async () => {
-    const payload = TEST_PACKETS[packetIdxRef.current % TEST_PACKETS.length];
-    packetIdxRef.current += 1;
-    try {
-      const updated = await postTelemetryUpdate(payload);
-      setTelemetry(updated);
-    } catch (err) {
-      console.warn('Edge packet dispatch fallback:', err);
-    }
-  };
-
-  const handleOpenPiP = async () => {
-    if (typeof window !== 'undefined' && 'documentPictureInPicture' in window) {
-      try {
-        const pipWin: Window = await (window as any).documentPictureInPicture.requestWindow({
-          width: 320,
-          height: 220,
-        });
-        pipWindowRef.current = pipWin;
-
-        const container = pipWin.document.createElement('div');
-        container.style.cssText =
-          'background:#0B1120;color:#F8FAFC;font-family:system-ui,sans-serif;height:100vh;box-sizing:border-box;padding:16px;display:flex;flex-direction:column;justify-content:space-between;';
-        container.innerHTML = `
-          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1E293B;padding-bottom:8px;">
-            <span style="font-size:11px;font-weight:700;letter-spacing:0.06em;color:#00C49A;">ERGOSENSE HUD</span>
-            <span style="font-size:10px;font-family:monospace;color:#94A3B8;">LIVE</span>
-          </div>
-          <div style="display:flex;align-items:baseline;justify-content:center;gap:8px;padding:12px 0;">
-            <span id="pip-ergoscore" style="font-size:44px;font-weight:800;font-family:monospace;color:#00C49A;">${telemetry.ergoScore}</span>
-            <span style="font-size:11px;color:#94A3B8;font-weight:600;">ERGOSCORE</span>
-          </div>
-          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;background:#0F172A;border:1px solid #1E293B;border-radius:10px;padding:8px;font-family:monospace;font-size:11px;text-align:center;">
-            <div><div style="color:#64748B;font-size:9px;">NECK</div><div id="pip-neck" style="font-weight:700;">${telemetry.neckFlexion.toFixed(1)}°</div></div>
-            <div><div style="color:#64748B;font-size:9px;">TILT</div><div id="pip-shoulder" style="font-weight:700;">${Math.abs(telemetry.shoulderTilt).toFixed(1)}°</div></div>
-            <div><div style="color:#64748B;font-size:9px;">DIST</div><div id="pip-proximity" style="font-weight:700;">${telemetry.proximity.toFixed(0)} cm</div></div>
-          </div>
-        `;
-        pipWin.document.body.style.margin = '0';
-        pipWin.document.body.appendChild(container);
-        pipWin.addEventListener('pagehide', () => {
-          pipWindowRef.current = null;
-        });
-        return;
-      } catch {
-        // Fall through to in-app floating PiP HUD
-      }
-    }
-
-    setInAppPiPOpen((prev) => !prev);
   };
 
   return (
@@ -198,14 +238,61 @@ export default function App() {
         currentPath={currentPath}
         onNavigate={handleNavigate}
         connectionStatus={connectionStatus}
-        onSendTestPayload={handleSendTestPayload}
+        language={lang}
+        onChangeLanguage={changeLanguage}
+        voiceAlertsEnabled={prefs.voiceAlertsEnabled}
+        onToggleVoiceAlerts={toggleVoiceAlerts}
+        fsmState={telemetry.fsmState}
+        onSendTestPayload={sendTestPayload}
+        activeUserId={activeUserId}
+        isAdmin={isAdmin}
+        onLockAdmin={() => {
+          lockAdminMode();
+          if (currentPath === '/admin') {
+            setCurrentPath('/');
+            if (typeof window !== 'undefined') {
+              window.history.replaceState({}, '', '/');
+            }
+          }
+        }}
+        profiles={profiles}
+        onSwitchUser={switchUser}
+        onCreateUser={createUser}
+        screenshotCount={userScreenshots.length}
+        cameraActive={cameraActive}
+        needsCameraResumePrompt={needsCameraResumePrompt}
+        onResumeCamera={() => {
+          startCamera({ silentOnBlock: false }).catch(() => {});
+        }}
+        onDismissCameraResumePrompt={dismissCameraResumePrompt}
+        onOpenPopScreen={() => {
+          openPopScreen().catch(() => {});
+        }}
+        globalNotice={globalNotice}
+        onDismissGlobalNotice={clearGlobalNotice}
       >
         {currentPath === '/' && (
           <HomeDashboard
             telemetry={telemetry}
-            backgroundGuardian={prefs.backgroundGuardian}
-            onToggleGuardian={handleToggleGuardian}
-            onOpenPiP={handleOpenPiP}
+            prefs={prefs}
+            resolvedMode={resolvedMode}
+            workDistribution={workDistribution}
+            workTrackingStatus={workTrackingStatus}
+            userScreenshots={userScreenshots}
+            biometricLogs={biometricLogs}
+            activityLogs={activityLogs}
+            cameraActive={cameraActive}
+            wakeLockActive={wakeLockActive}
+            onToggleCamera={() => {
+              toggleCamera().catch(() => {});
+            }}
+            onUpdatePrefs={updatePrefs}
+            onToggleGuardian={toggleGuardian}
+            onToggleBiometricLog={toggleBiometricLog}
+            onClearBiometricLogs={clearBiometricLogs}
+            onOpenPiP={() => {
+              openPopScreen().catch(() => {});
+            }}
             onNavigate={handleNavigate}
           />
         )}
@@ -214,76 +301,128 @@ export default function App() {
           <LiveMonitorPage
             telemetry={telemetry}
             prefs={prefs}
-            onCalibrateBaseline={handleCalibrateBaseline}
+            profiles={profiles}
+            resolvedMode={resolvedMode}
+            deviceOrientation={deviceOrientation}
+            userScreenshots={userScreenshots}
+            biometricLogs={biometricLogs}
+            onLocalTelemetry={(next) =>
+              applyDynamicTelemetry(next, { markActivity: true, userIdOverride: activeUserId })
+            }
+            onUpdateBaseline={updateBaseline}
+            onUpdateFaceSignature={updateFaceSignature}
+            onUpdatePrefs={updatePrefs}
+            onToggleBiometricLog={toggleBiometricLog}
+            onClearBiometricLogs={clearBiometricLogs}
+            onRequestMotionPermission={requestMotionPermission}
+            onSwitchUser={switchUser}
+            onCreateUser={createUser}
+            onAddViolationClip={addViolationClip}
+            onCaptureScreenshot={captureScreenshot}
+            onNavigate={handleNavigate}
+          />
+        )}
+
+        {currentPath === '/reports' && (
+          <PostureReportsPage
+            prefs={prefs}
+            telemetry={telemetry}
+            resolvedMode={resolvedMode}
+            workDistribution={workDistribution}
+            screenshots={userScreenshots}
+            biometricLogs={biometricLogs}
+            onDeleteScreenshot={deleteScreenshot}
+            onNavigate={handleNavigate}
+          />
+        )}
+
+        {currentPath === '/video-audit' && (
+          <VideoAuditPage
+            violationClips={violationClips}
+            onAddViolationClip={addViolationClip}
           />
         )}
 
         {currentPath === '/fitness-recovery' && <FitnessRecoveryPage />}
 
-        {currentPath === '/analytics' && <AnalyticsPage />}
+        {currentPath === '/analytics' && (
+          <AnalyticsPage
+            activeUserId={activeUserId}
+            activeUserName={prefs.displayName}
+            latestTelemetryId={telemetry.id}
+          />
+        )}
 
         {currentPath === '/devices' && (
-          <DevicesProfilePage prefs={prefs} onUpdatePrefs={handleUpdatePrefs} />
+          <DevicesProfilePage
+            prefs={prefs}
+            profiles={profiles}
+            activeRole={activeRole}
+            isAdmin={isAdmin}
+            resolvedMode={resolvedMode}
+            biometricLogs={biometricLogs}
+            activityLogs={activityLogs}
+            onToggleBiometricLog={toggleBiometricLog}
+            onClearBiometricLogs={clearBiometricLogs}
+            onClearUserActivities={clearUserActivities}
+            onLogActivity={logUserActivity}
+            onUnlockAdmin={unlockAdminMode}
+            onLockAdmin={lockAdminMode}
+            onSwitchUser={switchUser}
+            onCreateUser={createUser}
+            onUpdatePrefs={updatePrefs}
+            fleetStations={fleetStations}
+            onRefreshFleet={setFleetStations}
+            onNavigate={handleNavigate}
+          />
+        )}
+
+        {currentPath === '/admin' && isAdmin && (
+          <AdminPanelPage
+            profiles={profiles}
+            activeUserId={activeUserId}
+            adminSessionToken={adminSessionToken}
+            activeTelemetry={telemetry}
+            activeWorkDistribution={workDistribution}
+            activeBiometricLogs={biometricLogs}
+            activeScreenshots={userScreenshots}
+            activeActivityLogs={activityLogs}
+            onSwitchUser={switchUser}
+            onNavigate={handleNavigate}
+          />
         )}
       </DashboardShell>
 
-      {/* In-App Floating PiP Window Fallback */}
+      {/* Draggable In-App Floating Pop Screen HUD */}
       {inAppPiPOpen && (
-        <div className="fixed bottom-20 md:bottom-6 right-4 sm:right-6 z-50 w-72 bg-[#0F172A]/95 border border-[#00C49A]/60 rounded-2xl shadow-2xl backdrop-blur-xl p-4 space-y-3">
-          <div className="flex items-center justify-between border-b border-[#1E293B] pb-2.5">
-            <div className="flex items-center gap-2">
-              <Activity className="w-4 h-4 text-[#00C49A]" />
-              <span className="text-[11px] font-bold uppercase tracking-wider text-white">
-                Floating PiP HUD
-              </span>
-            </div>
-            <button
-              onClick={() => setInAppPiPOpen(false)}
-              aria-label="Close PiP window"
-              className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-[#1E293B]"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          <div className="flex items-baseline justify-between px-1">
-            <div>
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                ERGOSCORE
-              </div>
-              <div className="text-3xl font-extrabold font-mono tabular-nums text-[#00C49A]">
-                {telemetry.ergoScore}
-              </div>
-            </div>
-            <span
-              className={`text-xs font-semibold px-2.5 py-1 rounded-lg ${
-                telemetry.status === 'optimal'
-                  ? 'bg-[#00C49A]/15 text-[#00C49A]'
-                  : 'bg-[#F59E0B]/15 text-[#F59E0B]'
-              }`}
-            >
-              {telemetry.status === 'optimal' ? 'Optimal' : 'Adjust'}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-3 gap-2 text-center bg-[#0B1120] border border-[#1E293B] rounded-xl p-2.5 font-mono tabular-nums">
-            <div>
-              <div className="text-[10px] text-slate-500">NECK</div>
-              <div className="text-xs font-bold text-slate-100">{telemetry.neckFlexion.toFixed(1)}°</div>
-            </div>
-            <div>
-              <div className="text-[10px] text-slate-500">TILT</div>
-              <div className="text-xs font-bold text-slate-100">
-                {Math.abs(telemetry.shoulderTilt).toFixed(1)}°
-              </div>
-            </div>
-            <div>
-              <div className="text-[10px] text-slate-500">DIST</div>
-              <div className="text-xs font-bold text-slate-100">{telemetry.proximity.toFixed(0)}cm</div>
-            </div>
-          </div>
-        </div>
+        <PopScreenHud
+          telemetry={telemetry}
+          prefs={prefs}
+          resolvedMode={resolvedMode}
+          workDistribution={workDistribution}
+          cameraActive={cameraActive}
+          onCalibrate={calibrateNeutralNow}
+          onStartTwoMinReset={startGlobalTwoMinReset}
+          onToggleGuardian={toggleGuardian}
+          onClose={() => setInAppPiPOpen(false)}
+        />
       )}
+
+      {/* Global 2-Minute Posture Reset Modal (triggerable from Pop Screen / PiP on any screen) */}
+      {globalResetModalOpen && (
+        <GlobalTwoMinResetModal onClose={closeGlobalResetModal} />
+      )}
+
+      {/* PWA Offline Indicator */}
+      <OfflineIndicator />
     </>
+  );
+};
+
+export default function App() {
+  return (
+    <ErgoMonitorProvider>
+      <AppShell />
+    </ErgoMonitorProvider>
   );
 }

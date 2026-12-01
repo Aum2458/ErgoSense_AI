@@ -1,26 +1,51 @@
 import mongoose, { Schema, Document, Model } from 'mongoose';
 
+export type FSMState =
+  | 'UNRELIABLE_VIEW'
+  | 'OPTIMAL'
+  | 'TRANSIENT_SHIFT'
+  | 'SUSTAINED_DEVIATION'
+  | 'STATIC_FATIGUE';
+
 export interface ITelemetry extends Document {
+  userId: string;
+  deviceId: string;
+  persona: string;
   ergoScore: number;
   neckFlexion: number;
   shoulderTilt: number;
   torsoLean: number;
+  zScore: number;
+  fsmState: FSMState;
   deviceTilt: {
     pitch: number;
     roll: number;
   };
   ambientLight: number;
   proximity: number;
-  blinkRate?: number;
-  fatigueIndex?: number;
+  blinkRate: number;
+  fatigueIndex: number;
+  activeWorkMinutes: number;
   status: 'optimal' | 'attention' | 'severe';
-  alertMessage?: string;
-  deviceId?: string;
+  alertMessage: string;
   timestamp: Date;
 }
 
 const TelemetrySchema = new Schema<ITelemetry>(
   {
+    userId: {
+      type: String,
+      default: 'usr_ergo_01',
+      index: true,
+    },
+    deviceId: {
+      type: String,
+      default: 'edge-client-01',
+    },
+    persona: {
+      type: String,
+      default: 'students_developers',
+    },
     ergoScore: {
       type: Number,
       required: true,
@@ -43,6 +68,15 @@ const TelemetrySchema = new Schema<ITelemetry>(
       required: true,
       default: 4,
     },
+    zScore: {
+      type: Number,
+      default: 0.4,
+    },
+    fsmState: {
+      type: String,
+      enum: ['UNRELIABLE_VIEW', 'OPTIMAL', 'TRANSIENT_SHIFT', 'SUSTAINED_DEVIATION', 'STATIC_FATIGUE'],
+      default: 'OPTIMAL',
+    },
     deviceTilt: {
       pitch: { type: Number, default: 14 },
       roll: { type: Number, default: 3 },
@@ -64,6 +98,10 @@ const TelemetrySchema = new Schema<ITelemetry>(
       type: Number,
       default: 22,
     },
+    activeWorkMinutes: {
+      type: Number,
+      default: 402,
+    },
     status: {
       type: String,
       enum: ['optimal', 'attention', 'severe'],
@@ -72,10 +110,6 @@ const TelemetrySchema = new Schema<ITelemetry>(
     alertMessage: {
       type: String,
       default: '',
-    },
-    deviceId: {
-      type: String,
-      default: 'edge-client-01',
     },
     timestamp: {
       type: Date,

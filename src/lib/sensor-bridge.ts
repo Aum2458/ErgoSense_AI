@@ -180,3 +180,102 @@ export class MobileSensorBridge {
     }
   }
 }
+
+export interface DeviceOrientationReading {
+  pitchDeg: number;
+  rollDeg: number;
+  hasHardwareSensor: boolean;
+}
+
+export function isLikelyMobileDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  const narrow = window.innerWidth < 768;
+  const coarse =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const mobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+  return narrow || (coarse && mobileUa);
+}
+
+export function resolveErgonomicMode(
+  pref: 'auto' | 'desktop' | 'mobile' | undefined
+): 'desktop' | 'mobile' {
+  if (pref === 'mobile') return 'mobile';
+  if (pref === 'desktop') return 'desktop';
+  return isLikelyMobileDevice() ? 'mobile' : 'desktop';
+}
+
+/**
+ * Lightweight, battery-friendly listener for real mobile DeviceOrientation pitch & roll.
+ * Clamps and smooths pitch (relative to upright 75° ergonomic holding plane) and roll (gamma)
+ * without emitting synthetic desktop noise.
+ */
+export class DeviceOrientationTracker {
+  private active = false;
+  private smoothedPitch = 0;
+  private smoothedRoll = 0;
+  private lastEmitMs = 0;
+  private orientationHandler: ((ev: DeviceOrientationEvent) => void) | null = null;
+
+  public async requestPermissionIfNeeded(): Promise<boolean> {
+    if (typeof window === 'undefined') return false;
+    const DOE = (window as any).DeviceOrientationEvent;
+    if (DOE && typeof DOE.requestPermission === 'function') {
+      try {
+        const res = await DOE.requestPermission();
+        return res === 'granted';
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  public start(
+    onUpdate: (reading: DeviceOrientationReading) => void,
+    throttleMs: number = 250
+  ) {
+    this.stop();
+    if (typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) {
+      return;
+    }
+
+    this.active = true;
+    const handler = (ev: DeviceOrientationEvent) => {
+      if (!this.active) return;
+      if (ev.beta === null && ev.gamma === null) return;
+
+      const now = Date.now();
+      if (now - this.lastEmitMs < throttleMs) return;
+      this.lastEmitMs = now;
+
+      // Upright portrait holding is ~70–80° beta; deviation below upright represents upward camera pitch
+      const rawBeta = ev.beta ?? 75;
+      const rawGamma = ev.gamma ?? 0;
+      const ergonomicPitch = Math.max(-25, Math.min(45, 75 - rawBeta));
+      const clampedRoll = Math.max(-25, Math.min(25, rawGamma));
+
+      this.smoothedPitch = 0.35 * ergonomicPitch + 0.65 * this.smoothedPitch;
+      this.smoothedRoll = 0.35 * clampedRoll + 0.65 * this.smoothedRoll;
+
+      onUpdate({
+        pitchDeg: Math.round(this.smoothedPitch),
+        rollDeg: Math.round(this.smoothedRoll),
+        hasHardwareSensor: true,
+      });
+    };
+
+    this.orientationHandler = handler;
+    window.addEventListener('deviceorientation', handler, { passive: true });
+  }
+
+  public stop() {
+    this.active = false;
+    if (typeof window !== 'undefined' && this.orientationHandler) {
+      window.removeEventListener('deviceorientation', this.orientationHandler);
+      this.orientationHandler = null;
+    }
+  }
+}
+

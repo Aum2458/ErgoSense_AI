@@ -46,6 +46,64 @@ export type WorkstationType =
 
 export type SupportedLanguage = 'en' | 'hi' | 'gu';
 
+export type DeviceErgonomicMode = 'auto' | 'desktop' | 'mobile';
+export type ResolvedErgonomicMode = 'desktop' | 'mobile';
+
+export interface BiometricLogEntry {
+  id: string;
+  userId: string;
+  timestamp: string;
+  displayDate: string;
+  displayTime: string;
+  ergoScore: number;
+  neckFlexion: number;
+  shoulderTilt: number;
+  torsoLean: number;
+  viewingDistanceCm: number;
+  devicePitchDeg: number;
+  deviceRollDeg: number;
+  fsmState: BiomechanicalState;
+  status: PostureStatus;
+  mode: ResolvedErgonomicMode;
+  guidance: string;
+}
+
+export type UserActivityType =
+  | 'session_start'
+  | 'session_resume'
+  | 'guardian_active'
+  | 'guardian_paused'
+  | 'navigation'
+  | 'calibration_completed'
+  | 'posture_deviation'
+  | 'screenshot_captured'
+  | 'biometric_log_toggled'
+  | 'biometric_log_exported'
+  | 'profile_created'
+  | 'profile_switched'
+  | 'admin_access';
+
+export type UserActivityCategory =
+  | 'monitoring'
+  | 'navigation'
+  | 'posture'
+  | 'logs'
+  | 'account';
+
+export interface UserActivityEntry {
+  id: string;
+  userId: string;
+  activityType: UserActivityType;
+  category: UserActivityCategory;
+  summary: string;
+  details?: string;
+  viewingDistance?: number;
+  postureStatus?: PostureStatus;
+  timestamp: string;
+  displayDate: string;
+  displayTime: string;
+}
+
 export interface PersonalBaselineMetric {
   mean: number;        // mu_i
   stdDev: number;      // sigma_i
@@ -59,10 +117,22 @@ export interface PersonalBaseline {
   shoulderAsymmetry: PersonalBaselineMetric; // ratio
   baselineZDepth: number; // z_baseline
   shoulderPixelWidth: number;
+  calibratedVideoWidth?: number;
+  neutralNeckOffsetDeg?: number;
+  neutralShoulderTiltDeg?: number;
+  neutralTorsoOffsetDeg?: number;
   calibratedAt: number;
   isCalibrated: boolean;
   phaseACompleted: boolean; // Sitting 30s
   phaseBCompleted: boolean; // Standing 30s
+}
+
+export interface FaceSignatureDescriptor {
+  descriptor: number[];
+  version: number;
+  source: 'facemesh' | 'pose-fallback';
+  enrolledAt: string;
+  sampleCount: number;
 }
 
 export interface UserProfile {
@@ -77,6 +147,7 @@ export interface UserProfile {
   workstation?: WorkstationType;
   language?: SupportedLanguage;
   baseline?: PersonalBaseline;
+  faceSignature?: FaceSignatureDescriptor | null;
 }
 
 export interface LinkedDevice {
@@ -178,7 +249,7 @@ export interface PainJournalEntry {
   adaptedThresholdApplied?: boolean;
 }
 
-// Volunteer Validation Suite (B.Tech Benchmark)
+// Volunteer Validation Suite (Benchmark)
 export interface VolunteerTrial {
   id: string; // e.g. 'VOL-01'
   name: string;

@@ -5,7 +5,7 @@ export class VoiceAssistant {
     typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null;
   private static isSpeaking = false;
 
-  // Language mapping
+  // Locale mapping
   private static langMap: Record<SupportedLanguage, string> = {
     en: 'en-US',
     hi: 'hi-IN',
@@ -13,7 +13,34 @@ export class VoiceAssistant {
   };
 
   /**
-   * Speak guidance or coaching response in English, Hindi, or Gujarati
+   * Resolve best available SpeechSynthesisVoice with clean fallback:
+   * exact locale (e.g. hi-IN / gu-IN) -> base lang prefix (hi / gu) -> regional en-IN -> system default
+   */
+  public static pickBestVoice(
+    voices: SpeechSynthesisVoice[],
+    lang: SupportedLanguage
+  ): SpeechSynthesisVoice | undefined {
+    if (!voices || voices.length === 0) return undefined;
+
+    const targetLocale = (this.langMap[lang] || 'en-US').toLowerCase();
+    const basePrefix = lang.toLowerCase();
+
+    return (
+      voices.find((v) => v.lang.toLowerCase() === targetLocale) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith(`${basePrefix}-`)) ||
+      voices.find((v) => v.lang.toLowerCase() === basePrefix) ||
+      (lang !== 'en'
+        ? voices.find((v) => v.lang.toLowerCase() === 'en-in') ||
+          voices.find((v) => v.lang.toLowerCase().startsWith('en-'))
+        : undefined) ||
+      voices.find((v) => v.default) ||
+      voices[0]
+    );
+  }
+
+  /**
+   * Speak guidance or coaching response in English, Hindi, or Gujarati.
+   * Speaks localized text cleanly even if OS lacks dedicated regional TTS voice packs.
    */
   public static speak(text: string, lang: SupportedLanguage = 'en', onEnd?: () => void) {
     if (!this.synth) {
@@ -22,32 +49,58 @@ export class VoiceAssistant {
     }
 
     try {
-      this.synth.cancel(); // Stop any pending speech
+      this.synth.cancel();
 
+      const targetLocale = this.langMap[lang] || 'en-US';
       const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = this.langMap[lang] || 'en-US';
-      utterance.rate = 1.0;
+      utterance.lang = targetLocale;
+      utterance.rate = 0.98;
       utterance.pitch = 1.0;
 
-      // Select matching voice if available
-      const voices = this.synth.getVoices();
-      const targetLang = this.langMap[lang];
-      const matchedVoice = voices.find((v) => v.lang.startsWith(targetLang) || v.lang.includes(lang));
-      if (matchedVoice) {
-        utterance.voice = matchedVoice;
+      const assignAndSpeak = () => {
+        if (!this.synth) return;
+        const voices = this.synth.getVoices();
+        const matchedVoice = this.pickBestVoice(voices, lang);
+        if (matchedVoice) {
+          utterance.voice = matchedVoice;
+          // Preserve requested lang tag when a matching native voice exists; otherwise use fallback voice's compatible lang so utterance doesn't drop silently
+          const voiceBase = matchedVoice.lang.toLowerCase().split('-')[0];
+          utterance.lang = voiceBase === lang ? targetLocale : matchedVoice.lang || targetLocale;
+        }
+
+        utterance.onend = () => {
+          this.isSpeaking = false;
+          onEnd?.();
+        };
+        utterance.onerror = () => {
+          this.isSpeaking = false;
+          onEnd?.();
+        };
+
+        this.isSpeaking = true;
+        this.synth.speak(utterance);
+      };
+
+      const initialVoices = this.synth.getVoices();
+      if (initialVoices.length === 0 && typeof this.synth.addEventListener === 'function') {
+        let spoken = false;
+        const handler = () => {
+          if (spoken) return;
+          spoken = true;
+          this.synth?.removeEventListener('voiceschanged', handler);
+          assignAndSpeak();
+        };
+        this.synth.addEventListener('voiceschanged', handler);
+        setTimeout(() => {
+          if (!spoken) {
+            spoken = true;
+            this.synth?.removeEventListener('voiceschanged', handler);
+            assignAndSpeak();
+          }
+        }, 120);
+      } else {
+        assignAndSpeak();
       }
-
-      utterance.onend = () => {
-        this.isSpeaking = false;
-        onEnd?.();
-      };
-      utterance.onerror = () => {
-        this.isSpeaking = false;
-        onEnd?.();
-      };
-
-      this.isSpeaking = true;
-      this.synth.speak(utterance);
     } catch (e) {
       console.warn('Speech synthesis error:', e);
       onEnd?.();
@@ -84,10 +137,9 @@ export class VoiceAssistant {
       gain.connect(ctx.destination);
 
       if (type === 'subtle_nudge') {
-        // Soft dual-tone bell (E5 -> A5)
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(659.25, now); // E5
-        osc.frequency.exponentialRampToValueAtTime(880, now + 0.15); // A5
+        osc.frequency.setValueAtTime(659.25, now);
+        osc.frequency.exponentialRampToValueAtTime(880, now + 0.15);
 
         gain.gain.setValueAtTime(0.001, now);
         gain.gain.exponentialRampToValueAtTime(0.12, now + 0.05);
@@ -96,7 +148,6 @@ export class VoiceAssistant {
         osc.start(now);
         osc.stop(now + 0.65);
       } else if (type === 'micro_break') {
-        // Calming 3-tone chime (C5 -> E5 -> G5)
         osc.type = 'triangle';
         osc.frequency.setValueAtTime(523.25, now);
         osc.frequency.setValueAtTime(659.25, now + 0.15);
@@ -109,9 +160,8 @@ export class VoiceAssistant {
         osc.start(now);
         osc.stop(now + 1.25);
       } else {
-        // Success chord
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(587.33, now); // D5
+        osc.frequency.setValueAtTime(587.33, now);
         osc.frequency.exponentialRampToValueAtTime(880, now + 0.12);
 
         gain.gain.setValueAtTime(0.001, now);
@@ -121,7 +171,7 @@ export class VoiceAssistant {
         osc.start(now);
         osc.stop(now + 0.55);
       }
-    } catch (e) {
+    } catch {
       // Audio context might be restricted before user interaction
     }
   }

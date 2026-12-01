@@ -234,12 +234,12 @@ export const AdminFleetDashboard: React.FC<AdminFleetDashboardProps> = ({
             </div>
 
             {/* Department Select Tabs */}
-            <div className="flex items-center gap-1 bg-[#0B1120] p-1 rounded-lg border border-[#1E293B] overflow-x-auto max-w-xs">
+            <div className="flex items-center gap-1 bg-[#0B1120] p-1 rounded-lg border border-[#1E293B] overflow-x-auto no-scrollbar max-w-full sm:max-w-xs">
               {departments.map((dept) => (
                 <button
                   key={dept}
                   onClick={() => setSelectedDept(dept)}
-                  className={`px-2.5 py-1 rounded text-xs whitespace-nowrap transition-colors ${
+                  className={`px-2.5 py-1 rounded text-xs whitespace-nowrap shrink-0 transition-colors ${
                     selectedDept === dept
                       ? 'bg-[#00BFA5] text-[#0B1120] font-bold'
                       : 'text-slate-400 hover:text-white'
@@ -253,8 +253,8 @@ export const AdminFleetDashboard: React.FC<AdminFleetDashboardProps> = ({
         </div>
 
         {/* Users Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+        <div className="w-full overflow-x-auto">
+          <table className="w-full min-w-[680px] text-left border-collapse">
             <thead>
               <tr className="border-b border-[#1E293B] text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
                 <th className="py-3 px-4">Employee</th>

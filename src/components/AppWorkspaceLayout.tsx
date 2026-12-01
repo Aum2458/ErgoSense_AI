@@ -103,7 +103,7 @@ export const AppWorkspaceLayout: React.FC<AppWorkspaceLayoutProps> = ({
     { id: 'reminders' as WorkspaceRoute, label: 'Smart Reminders & Driving', icon: Bell },
     { id: 'coach' as WorkspaceRoute, label: 'Personal AI Coach', icon: Sparkles },
     { id: 'journal' as WorkspaceRoute, label: 'Pain & Comfort Journal', icon: HeartHandshake },
-    { id: 'reports' as WorkspaceRoute, label: 'Reports & B.Tech Validation', icon: FileSpreadsheet },
+    { id: 'reports' as WorkspaceRoute, label: 'Reports & Validation', icon: FileSpreadsheet },
     { id: 'devices' as WorkspaceRoute, label: 'Connected Devices & IMU', icon: Cpu },
     { id: 'settings' as WorkspaceRoute, label: 'Personal Settings & Privacy', icon: Settings },
   ];

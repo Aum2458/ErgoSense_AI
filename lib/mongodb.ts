@@ -3,6 +3,8 @@ import mongoose from 'mongoose';
 interface MongooseCache {
   conn: typeof mongoose | null;
   promise: Promise<typeof mongoose> | null;
+  disabledUntil: number;
+  loggedFallback: boolean;
 }
 
 declare global {
@@ -10,7 +12,12 @@ declare global {
   var _mongooseCache: MongooseCache | undefined;
 }
 
-const cached: MongooseCache = global._mongooseCache || { conn: null, promise: null };
+const cached: MongooseCache = global._mongooseCache || {
+  conn: null,
+  promise: null,
+  disabledUntil: 0,
+  loggedFallback: false,
+};
 
 if (!global._mongooseCache) {
   global._mongooseCache = cached;
@@ -22,7 +29,11 @@ export async function connectToDatabase(): Promise<typeof mongoose | null> {
     return null;
   }
 
-  if (cached.conn) {
+  if (Date.now() < cached.disabledUntil) {
+    return null;
+  }
+
+  if (cached.conn && mongoose.connection.readyState === 1) {
     return cached.conn;
   }
 
@@ -33,11 +44,20 @@ export async function connectToDatabase(): Promise<typeof mongoose | null> {
         serverSelectionTimeoutMS: 4000,
       })
       .then((m) => {
+        cached.disabledUntil = 0;
+        cached.loggedFallback = false;
         console.log('[MongoDB] Connected to MongoDB Atlas');
         return m;
       })
       .catch((err) => {
-        console.warn('[MongoDB] Connection unavailable, using in-memory store:', err.message);
+        const msg = String(err?.message || '');
+        const isAuthFailure = /auth|unauthorized|credential/i.test(msg);
+        // Back off for 1 hour on auth error (or 2 minutes on transient error) so API calls stay fast and quiet
+        cached.disabledUntil = Date.now() + (isAuthFailure ? 3600_000 : 120_000);
+        if (!cached.loggedFallback) {
+          cached.loggedFallback = true;
+          console.log('[MongoDB] Using built-in in-memory telemetry store (Atlas unavailable).');
+        }
         cached.promise = null;
         return null as any;
       });
